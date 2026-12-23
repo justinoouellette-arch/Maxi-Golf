@@ -1,0 +1,5 @@
+Maxi Golf scenery credits
+
+Photographed skies, trees, rocks, grass and ground scans: Poly Haven (polyhaven.com) and ambientCG (ambientcg.com).
+All are CC0 (public domain), via the zuujis-cc0 mirrors on GitHub. The palm was modelled for this game with a Poly Haven bark scan.
+Rendering: three.js (MIT). Online play outside Claude: PeerJS (MIT).
