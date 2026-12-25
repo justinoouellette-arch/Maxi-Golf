@@ -706,7 +706,9 @@ function clubQuat(dir,face,q){_z.copy(dir).negate().normalize();_x.copy(face).ad
    On the ground: spin-dependent bounce with a soft-turf crater (after Penner), skid turning into roll, slope and green speed. */
 const DT=1/120,GR=9.81,BR=.02135,CASUAL=.085;
 // surface: bounce liveliness, grip on the ball, rolling resistance m/s2, crater softness
-const SF={tee:[.92,.42,1.9,1],fairway:[.92,.42,1.9,1],green:[.86,.46,.62,1.4],rough:[.48,.68,6.5,.8],deep:[.40,.65,8.5,.6],bunker:[.10,.9,12,.3],ob:[.6,.5,6,.8]},SKID=.36;
+const SF={tee:[.92,.42,1.9,1],fairway:[.92,.42,1.9,1],green:[.86,.46,.62,1.4],rough:[.48,.68,6.5,.8],deep:[.40,.65,8.5,.6],bunker:[.10,.9,12,.3],ob:[.6,.5,6,.8]},SKID=.36,
+  // how much a full shot is held back once it lands: speed kept through the first bounce, extra rolling resistance, the same first bounce in long grass (putts are not touched)
+  RUN=[.935,1.08,.965];
 // launch angle and spin a good strike gives with each club
 const LS=[[11.5,2600],[11.5,3500],[12.5,4200],[13.5,4500],[15,5200],[17,6000],[19.5,6800],[22,7600],[25,8400],[28.5,9100],[32,9500],[36,9900],[41,10200]];
 for(const c of CLUBS)if(LS[c.i]){c.l=LS[c.i][0]*Math.PI/180;c.rpm=LS[c.i][1];}
@@ -730,7 +732,7 @@ function makeShot(P,ci,fac,yaw,curve=0,extra={},dry=0){const c=CLUBS[ci],s=H.sur
     if(s!=='tee'){H.nrm(P.ball.x,P.ball.z,_nn);const f=dirA(yaw);l+=clamp(Math.atan2(-(_nn.x*f.x+_nn.z*f.z),_nn.y)*.75,-.16,.16);ax+=clamp((-_nn.x*f.z+_nn.z*f.x)*.6,-.14,.14);}
     l=Math.max(l,.07);v=dirA(yaw).multiplyScalar(Math.cos(l)*sp);v.y=Math.sin(l)*sp;}
   const q=x=>Math.round(x*1e4)/1e4;return{n:(P.shot?P.shot.n:0)+1,p:[q(P.ball.x),q(P.ball.y),q(P.ball.z)],v:[q(v.x),q(v.y),q(v.z)],rs:Math.round(rs),ax:q(ax),te:teeH(P,ci),gu:dry?0:1,g:P.bot||+cfg.assist===1?CASUAL:CUPR,seed,k:ci,pw:q(ci===PUT?0:fac),...extra};}
-const newBall=s=>{const b={p:V(...s.p),v:V(...s.v),w:V(),R:s.g||CUPR,gu:s.gu||0,ph:(s.seed%628)/100,st:s.k===PUT?'roll':'air',t:0,rng:rngOf(s.seed),land:null,safe:V(...s.p),apex:0,start:V(...s.p),end:null,still:0,leaf:0,skip:0};b.p.y+=BR+(s.te||0);if(s.rs)spinVec(b.v,s.rs,s.ax||0,b.w);return b;};
+const newBall=s=>{const b={p:V(...s.p),v:V(...s.v),w:V(),R:s.g||CUPR,gu:s.gu||0,ph:(s.seed%628)/100,st:s.k===PUT?'roll':'air',t:0,rng:rngOf(s.seed),land:null,safe:V(...s.p),apex:0,start:V(...s.p),end:null,still:0,leaf:0,skip:0,full:s.k!==PUT};b.p.y+=BR+(s.te||0);if(s.rs)spinVec(b.v,s.rs,s.ax||0,b.w);return b;};
 // one impact with the ground, n: surface normal. returns the speed it leaves at
 function bounceBall(b,n,s){const v=b.v,[ek,mu,,soft]=SF[s]||SF.ob,sp=v.length(),hv=Math.hypot(v.x,v.z)||1e-6,inc=Math.acos(clamp(-v.dot(n)/(sp||1),0,1)),th=Math.min(.269*(sp/18.6)*(inc/.775)*soft,.33);_w.copy(n).addScaledVector(_vh.set(-v.x/hv,0,-v.z/hv),Math.tan(th)).normalize();
   const vn=v.dot(_w);if(vn>=0)return 0;const a=-vn,e=(a<20?.510-.0375*a+.000903*a*a:.12)*ek;v.addScaledVector(_w,a);_o1.crossVectors(b.w,_w).multiplyScalar(-BR).add(v);const u=_o1.length();if(u>1e-5){_o1.multiplyScalar(1/u);const J=Math.min(mu*(1+e)*a,u*2/7);v.addScaledVector(_o1,-J);b.w.addScaledVector(_vh.crossVectors(_w,_o1),J/(.4*BR));}v.addScaledVector(_w,e*a);return e*a;}
@@ -745,13 +747,13 @@ function stepBall(b,ev){const w=U.wind.value;b.t+=DT;const p=b.p,v=b.v;
     if(p.y<=.05&&gy<.02){const hv=Math.hypot(v.x,v.z);
       // a flat, fast ball skips off water
       if(b.skip<3&&hv>16&&-v.y<hv*.2&&!H.th.lava){b.skip++;p.y=.06;v.y=-v.y*.5+.6;v.x*=.62;v.z*=.62;b.w.multiplyScalar(.5);ev?.('skip',p);}else{b.end='water';ev?.('water',p);return;}}
-    if(p.y<=gy+BR&&gy>=.02){const s=H.surf(p.x,p.z);if(!b.land){b.land=p.clone();ev?.('land',p);}
+    if(p.y<=gy+BR&&gy>=.02){const s=H.surf(p.x,p.z);const first=!b.land;if(first){b.land=p.clone();ev?.('land',p);}
       if(pd<b.R*.8&&v.length()<9){b.end='cup';ev?.('cup',p);return;}
-      H.nrm(p.x,p.z,_nn);p.y=gy+BR;const hit=-v.dot(_nn);if(hit>0){const up=bounceBall(b,_nn,s);if(s==='bunker')v.multiplyScalar(.45);if(hit>1.2)ev?.('bounce',p,s,hit);if(up<.35||v.y<.25&&up<.8)b.st='roll';}}
+      H.nrm(p.x,p.z,_nn);p.y=gy+BR;const hit=-v.dot(_nn);if(hit>0){const up=bounceBall(b,_nn,s);if(first){const f=RUN[s==='rough'||s==='deep'?2:0];v.x*=f;v.z*=f;}if(s==='bunker')v.multiplyScalar(.45);if(hit>1.2)ev?.('bounce',p,s,hit);if(up<.35||v.y<.25&&up<.8)b.st='roll';}}
     if(p.y<-60||b.t>30)b.end='ob';return;}
   // on the ground: skid until the spin matches the speed, then roll
   const s=H.surf(p.x,p.z);if(s==='water'){b.end='water';ev?.('water',p);return;}
-  H.nrm(p.x,p.z,_nn);const dec=(SF[s]||SF.ob)[2],gx=_nn.x*_nn.y*GR,gz=_nn.z*_nn.y*GR;v.y=0;_o1.crossVectors(b.w,_nn).multiplyScalar(-BR).add(v);_o1.y=0;const u=_o1.length(),sp=Math.hypot(v.x,v.z),slope=Math.hypot(gx,gz)*.714;
+  H.nrm(p.x,p.z,_nn);const dec=(SF[s]||SF.ob)[2]*(b.full?RUN[1]:1),gx=_nn.x*_nn.y*GR,gz=_nn.z*_nn.y*GR;v.y=0;_o1.crossVectors(b.w,_nn).multiplyScalar(-BR).add(v);_o1.y=0;const u=_o1.length(),sp=Math.hypot(v.x,v.z),slope=Math.hypot(gx,gz)*.714;
   if(sp<.05&&u<.3&&slope<dec*1.02){b.still+=DT;v.multiplyScalar(.9);if(b.still>.08){b.end=s==='ob'?'ob':'rest';ev?.('rest',p);return;}}else b.still=0;
   const mg=(s==='green'?SKID:SF[s]?.[1]??.5)*GR,stp=mg*DT*3.5;
   if(u>stp*1.05){_o1.multiplyScalar(1/u);v.x+=(gx-_o1.x*mg)*DT;v.z+=(gz-_o1.z*mg)*DT;b.w.addScaledVector(_vh.crossVectors(_nn,_o1),mg*DT/(.4*BR));if(s!=='green'){const k=sp>1e-4?Math.min(dec*DT,sp)/sp:0;v.x-=v.x*k;v.z-=v.z*k;b.w.multiplyScalar(1-k);}}
